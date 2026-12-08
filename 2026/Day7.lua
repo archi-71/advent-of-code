@@ -1,42 +1,93 @@
-local function find_coords(location, instructions)
-    local instruction = instructions[location]
-    if instruction.type == "at" then
-        return {x = instruction.x, y = instruction.y}
+local function parse_line(line)
+    local l, x, y = line:match("(%u+) is at ([%+%-]?%d+),([%+%-]?%d+)")
+    if l then
+        return {c = {[l] = 1}, x = tonumber(x), y = tonumber(y)}
     end
-    if instruction.type == "from" then
-        local coords = find_coords(instruction.l, instructions)
-        return {x = coords.x + instruction.x, y = coords.y + instruction.y}
+    local l, dx, dy, s = line:match("(%u+) is ([%+%-]?%d+),([%+%-]?%d+) from (%u+)")
+    if l then
+        return {c = {[l] = 1, [s] = -1}, x = tonumber(dx), y = tonumber(dy)}
     end
-    if instruction.type == "between" then
-        local coords1 = find_coords(instruction.l1, instructions)
-        local coords2 = find_coords(instruction.l2, instructions)
-        return {x = math.floor((coords1.x + coords2.x) / 2), y = math.floor((coords1.y + coords2.y) / 2)}
+    local l, a, b = line:match("(%u+) is between (%u+) and (%u+)")
+    if l then
+        return {c = {[l] = 2, [a] = -1, [b] = -1}, x = 0, y = 0}
     end
+end
+
+local function solve_equations(equations, target)
+    local basis = {}
+    for _, eq in ipairs(equations) do
+        local c = eq.c
+        local x = eq.x
+        local y = eq.y
+        while true do
+            local pivot = nil
+            for name in pairs(c) do
+                if basis[name] then
+                    pivot = name
+                    break
+                end
+            end
+            if not pivot then
+                break
+            end
+            local factor = c[pivot]
+            local row = basis[pivot]
+            for name, value in pairs(row.c) do
+                local new_value =
+                    (c[name] or 0) - factor * value
+                if math.abs(new_value) == 0 then
+                    c[name] = nil
+                else
+                    c[name] = new_value
+                end
+            end
+            x = x - factor * row.x
+            y = y - factor * row.y
+        end
+        local pivot = nil
+        for name in pairs(c) do
+            if name ~= target then
+                pivot = name
+                break
+            end
+        end
+        if not pivot then
+            if c[target] then
+                pivot = target
+            end
+        end
+        if pivot then
+            local factor = c[pivot]
+            for name, value in pairs(c) do
+                c[name] = value / factor
+            end
+            basis[pivot] = {c = c, x = x / factor, y = y / factor}
+        end
+    end
+    local result = basis[target]
+    if not result then
+        return nil
+    end
+    return result.x, result.y
+end
+
+local function solve(input, location)
+    local equations = {}
+    for line in io.lines("input.txt") do
+        if line:match("%S") then
+            table.insert(equations, parse_line(line))
+        end
+    end
+    local x, y = solve_equations(equations, location)
+    return math.tointeger(x) .. "," .. math.tointeger(y)
 end
 
 local function part1(input)
-    local instructions = {}
-    for line in input:gmatch("([^\n]+)") do
-        local location, instruction = line:match("(.+) is (.+)")
-        local x, y = instruction:match("at ([+-]?%d+),([+-]?%d+)")
-        if x and y then
-            instructions[location] = {type = "at", x = tonumber(x), y = tonumber(y)}
-        end
-        local x, y, l = instruction:match("([+-]?%d+),([+-]?%d+) from (.+)")
-        if x and y and l then
-            instructions[location] = {type = "from", x = tonumber(x), y = tonumber(y), l = l}
-        end
-        local l1, l2 = instruction:match("between (.+) and (.+)")
-        if l1 and l2 then
-            instructions[location] = {type = "between", l1 = l1, l2 = l2}
-        end
-    end
-    local coords = find_coords("SHOVEL", instructions)
-    return coords.x .. "," .. coords.y
+    return solve(input, "SHOVEL")
 end
 
 local function part2(input)
-    return -1
+    return solve(input, "X")
 end
 
 local file = io.open("input.txt", "r")
